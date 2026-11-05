@@ -11,7 +11,7 @@ import toast from 'react-hot-toast';
 import apiClient from '@/lib/apiClient';
 import type { ApiResponse } from '@/types';
 
-type LeadStatus = 'NEW' | 'CONTACTED' | 'QUALIFIED' | 'NOT_INTERESTED' | 'CONVERTED';
+type LeadStatus = 'NEW' | 'CONTACTED' | 'INTERESTED' | 'CALLBACK_REQUESTED' | 'DEMO_REQUESTED' | 'DEMO_SENT' | 'QUALIFIED' | 'PROPOSAL_SENT' | 'NEGOTIATION' | 'CONVERTED' | 'WON' | 'LOST' | 'NOT_INTERESTED';
 interface Lead {
   id: number;
   placeId: string;
@@ -29,6 +29,7 @@ interface Lead {
   googleDataExpiresAt: string | null;
   googleDataExpired: boolean;
   googleSourced?: boolean;
+  followUpAt?: string | null; notes?: string | null; closingAmount?: number | null; closingCurrency?: string | null;
 }
 interface LeadManageForm {
   businessName: string;
@@ -38,9 +39,9 @@ interface LeadManageForm {
   internationalPhone: string;
   searchCity: string;
   searchKeyword: string;
-  status: LeadStatus;
+  status: LeadStatus; followUpAt: string; notes: string; closingAmount: string; closingCurrency: string;
 }
-const EMPTY_LEAD_FORM: LeadManageForm = { businessName: '', formattedAddress: '', websiteUrl: '', googleMapsUrl: '', internationalPhone: '', searchCity: '', searchKeyword: 'Manual entry', status: 'NEW' };
+const EMPTY_LEAD_FORM: LeadManageForm = { businessName: '', formattedAddress: '', websiteUrl: '', googleMapsUrl: '', internationalPhone: '', searchCity: '', searchKeyword: 'Manual entry', status: 'NEW', followUpAt: '', notes: '', closingAmount: '', closingCurrency: 'USD' };
 
 interface SearchResponse {
   resultsReturned: number;
@@ -71,6 +72,7 @@ interface UsageSettings {
   enabled: boolean;
   maxPagesPerSearch: number;
   warningPercent: number;
+  maxConsecutiveZeroNewLeads: number;
   updatedAt: string;
   billingAccountId?: string | null;
   billingExportProjectId?: string | null;
@@ -103,11 +105,19 @@ interface UsageDashboard {
 }
 
 const STATUS_OPTIONS: { value: LeadStatus; label: string; classes: string }[] = [
-  { value: 'NEW', label: 'New', classes: 'bg-sky-500/10 text-sky-700 dark:text-sky-300' },
-  { value: 'CONTACTED', label: 'Contacted', classes: 'bg-amber-500/10 text-amber-700 dark:text-amber-300' },
-  { value: 'QUALIFIED', label: 'Qualified', classes: 'bg-violet-500/10 text-violet-700 dark:text-violet-300' },
-  { value: 'NOT_INTERESTED', label: 'Not interested', classes: 'bg-zinc-500/10 text-zinc-600 dark:text-zinc-300' },
-  { value: 'CONVERTED', label: 'Converted', classes: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' },
+  { value: 'NEW', label: 'New', classes: 'bg-sky-500/10 text-sky-700' },
+  { value: 'CONTACTED', label: 'Contacted', classes: 'bg-amber-500/10 text-amber-700' },
+  { value: 'INTERESTED', label: 'Interested', classes: 'bg-green-500/10 text-green-700' },
+  { value: 'CALLBACK_REQUESTED', label: 'Callback requested', classes: 'bg-orange-500/10 text-orange-700' },
+  { value: 'DEMO_REQUESTED', label: 'Demo requested', classes: 'bg-cyan-500/10 text-cyan-700' },
+  { value: 'DEMO_SENT', label: 'Demo sent', classes: 'bg-blue-500/10 text-blue-700' },
+  { value: 'QUALIFIED', label: 'Qualified', classes: 'bg-violet-500/10 text-violet-700' },
+  { value: 'PROPOSAL_SENT', label: 'Proposal sent', classes: 'bg-indigo-500/10 text-indigo-700' },
+  { value: 'NEGOTIATION', label: 'Negotiation', classes: 'bg-purple-500/10 text-purple-700' },
+  { value: 'WON', label: 'Won', classes: 'bg-emerald-500/10 text-emerald-700' },
+  { value: 'CONVERTED', label: 'Converted', classes: 'bg-emerald-500/10 text-emerald-700' },
+  { value: 'LOST', label: 'Lost', classes: 'bg-rose-500/10 text-rose-700' },
+  { value: 'NOT_INTERESTED', label: 'Not interested', classes: 'bg-zinc-500/10 text-zinc-600' },
 ];
 
 function safeHost(url: string | null) {
@@ -160,6 +170,7 @@ export default function LeadGenerationPage() {
   const [statusFilter, setStatusFilter] = useState<'ALL' | LeadStatus>('ALL');
   const [tablePage, setTablePage] = useState(1);
   const [tablePageSize, setTablePageSize] = useState(25);
+  const [pageJump, setPageJump] = useState('');
   const [lastSearch, setLastSearch] = useState<SearchResponse | null>(null);
   const [resultLimit, setResultLimit] = useState<number | 'ALL'>(100);
   const [advancedSearchSettingsOpen, setAdvancedSearchSettingsOpen] = useState(false);
@@ -167,6 +178,9 @@ export default function LeadGenerationPage() {
   const [sortDirection, setSortDirection] = useState<'ASC' | 'DESC'>('DESC');
   const [searchProgress, setSearchProgress] = useState<SearchProgress | null>(null);
   const [usageDashboard, setUsageDashboard] = useState<UsageDashboard | null>(null);
+  const [crmDashboard, setCrmDashboard] = useState<any>(null);
+  const loadCrmDashboard = useCallback(async () => { try { const r = await apiClient.get<ApiResponse<any>>('/api/v1/admin/leads/crm-dashboard'); setCrmDashboard(r.data.data); } catch { /* dashboard will be available after backend update */ } }, []);
+  useEffect(() => { void loadCrmDashboard(); }, [loadCrmDashboard]);
 
   const [totalLeadCount, setTotalLeadCount] = useState(0);
   const [totalTablePages, setTotalTablePages] = useState(1);
@@ -226,6 +240,8 @@ export default function LeadGenerationPage() {
     const target = requestedTarget;
     let continueBeyondTarget = allAvailableMode;
     let stopAtTarget = false;
+    let consecutiveZeroNewLeadPages = 0;
+    const zeroNewLeadStopLimit = Math.max(1, usageDashboard?.settings.maxConsecutiveZeroNewLeads ?? 5);
     setSearchProgress({ target, discovered: 0, saved: 0, duplicates: 0, batch: 0, apiRequests: 0, currentQuery: terms });
     try {
       const boundsResponse = await apiClient.get<ApiResponse<{lowLatitude:number;lowLongitude:number;highLatitude:number;highLongitude:number}>>(
@@ -269,12 +285,14 @@ export default function LeadGenerationPage() {
           newOnPage.forEach((lead) => seenIds.add(lead.placeId));
           allNew.push(...newOnPage);
           totalSaved += newOnPage.length;
+          if (newOnPage.length > 0) consecutiveZeroNewLeadPages = 0; else consecutiveZeroNewLeadPages += 1;
           if (newOnPage.length) setLeads((current) => {
             const ids = new Set(current.map((lead) => lead.placeId));
             return [...current, ...newOnPage.filter((lead) => !ids.has(lead.placeId))];
           });
           setSearchProgress({ target, discovered: totalDiscovered, saved: totalSaved, duplicates: totalDuplicates, batch, apiRequests, currentQuery: `${terms} · area ${cellIndex + 1}/${cells.length}` });
           pageToken = result.nextPageToken;
+          if (consecutiveZeroNewLeadPages >= zeroNewLeadStopLimit) { stopAtTarget = true; break; }
           const moreCoverageRemains = Boolean(pageToken) || cellIndex < cells.length - 1;
           if (!continueBeyondTarget && target !== null && totalSaved >= target && moreCoverageRemains) {
             const continueSearch = window.confirm(`Target reached: ${totalSaved} unique leads saved. More geographic areas or pages remain. Do you want to continue searching for the remaining leads? Choose Cancel to stop at ${target.toLocaleString()}.`);
@@ -293,7 +311,7 @@ export default function LeadGenerationPage() {
       setLastSearch({
         resultsReturned: totalDiscovered, newlySaved: totalSaved, duplicatesSkipped: totalDuplicates, leads: allNew,
         notice: stopped ? `Search stopped by you after ${apiRequests} request(s). ${totalSaved} unique leads were saved.` :
-          stopAtTarget ? `Target reached: ${totalSaved} unique leads saved. You chose to stop; remaining coverage was not searched.` :
+          stopAtTarget ? (consecutiveZeroNewLeadPages >= zeroNewLeadStopLimit ? `Auto-stopped after ${zeroNewLeadStopLimit} consecutive Google request pages with zero new unique leads. Saved ${totalSaved} new leads; duplicate results do not reset this counter.` : `Target reached: ${totalSaved} unique leads saved. You chose to stop; remaining coverage was not searched.`) :
           target === null || continueBeyondTarget ? `Search coverage completed or a configured request/budget cap stopped further requests. Saved ${totalSaved} unique leads from ${cells.length} geographic cells. Google results are not guaranteed to include every business.` :
           totalSaved >= target ? `Target reached: ${totalSaved} unique leads saved.` :
           `Coverage finished or configured request/budget limits stopped further requests. Saved ${totalSaved} unique leads from ${cells.length} geographic cells. Google results are not guaranteed to include every business.`,
@@ -315,12 +333,20 @@ export default function LeadGenerationPage() {
   const stopSearch = () => { cancelSearchRef.current = true; toast('Stopping after the current request finishes…'); };
 
   const updateStatus = async (lead: Lead, status: LeadStatus) => {
+    let closingAmount: number | undefined; let closingCurrency: string | undefined;
+    if (status === 'WON' || status === 'CONVERTED') {
+      const amount = window.prompt('Enter closing price (numeric amount):', lead.closingAmount != null ? String(lead.closingAmount) : '');
+      if (amount === null || !amount.trim() || !Number.isFinite(Number(amount)) || Number(amount) < 0) { toast.error('A valid closing amount is required'); await loadLeads(false); return; }
+      const currency = window.prompt('Enter currency code (e.g. USD, CAD, GBP, INR):', lead.closingCurrency || 'USD');
+      if (!currency || !/^[A-Za-z]{3}$/.test(currency.trim())) { toast.error('Enter a valid 3-letter currency code'); await loadLeads(false); return; }
+      closingAmount = Number(amount); closingCurrency = currency.trim().toUpperCase();
+    }
     const previous = leads;
-    setLeads((current) => current.map((item) => item.id === lead.id ? { ...item, status } : item));
+    setLeads((current) => current.map((item) => item.id === lead.id ? { ...item, status, closingAmount, closingCurrency } : item));
     try {
-      await apiClient.patch<ApiResponse<Lead>>(`/api/v1/admin/leads/${lead.id}/status`, { status });
+      await apiClient.patch<ApiResponse<Lead>>(`/api/v1/admin/leads/${lead.id}/status`, { status, closingAmount, closingCurrency });
       toast.success('Lead status updated');
-      await loadLeads(false);
+      await loadLeads(false); await loadCrmDashboard();
     } catch (error: any) {
       setLeads(previous);
       toast.error(error?.response?.data?.message || 'Could not update lead status');
@@ -331,7 +357,7 @@ export default function LeadGenerationPage() {
 
   const openEditLead = (lead: Lead) => {
     setEditingLead(lead);
-    setLeadForm({ businessName: lead.businessName ?? '', formattedAddress: lead.formattedAddress ?? '', websiteUrl: lead.websiteUrl ?? '', googleMapsUrl: lead.googleMapsUrl ?? '', internationalPhone: lead.internationalPhone ?? '', searchCity: lead.searchCity ?? '', searchKeyword: lead.searchKeyword ?? '', status: lead.status });
+    setLeadForm({ businessName: lead.businessName ?? '', formattedAddress: lead.formattedAddress ?? '', websiteUrl: lead.websiteUrl ?? '', googleMapsUrl: lead.googleMapsUrl ?? '', internationalPhone: lead.internationalPhone ?? '', searchCity: lead.searchCity ?? '', searchKeyword: lead.searchKeyword ?? '', status: lead.status, followUpAt: lead.followUpAt ? new Date(lead.followUpAt).toISOString().slice(0,16) : '', notes: lead.notes ?? '', closingAmount: lead.closingAmount == null ? '' : String(lead.closingAmount), closingCurrency: lead.closingCurrency ?? 'USD' });
     setLeadEditorOpen(true);
   };
 
@@ -339,7 +365,7 @@ export default function LeadGenerationPage() {
     event.preventDefault();
     if (!leadForm.businessName.trim() || !leadForm.searchCity.trim()) { toast.error('Business name and city are required'); return; }
     setSavingLead(true);
-    const payload = { ...leadForm, businessName: leadForm.businessName.trim(), searchCity: leadForm.searchCity.trim(), searchKeyword: leadForm.searchKeyword.trim() || 'Manual entry' };
+    const payload = { ...leadForm, businessName: leadForm.businessName.trim(), searchCity: leadForm.searchCity.trim(), searchKeyword: leadForm.searchKeyword.trim() || 'Manual entry', followUpAt: leadForm.followUpAt ? new Date(leadForm.followUpAt).toISOString() : null, notes: leadForm.notes, closingAmount: leadForm.closingAmount ? Number(leadForm.closingAmount) : null, closingCurrency: leadForm.closingCurrency || null };
     try {
       if (editingLead) {
         await apiClient.put<ApiResponse<Lead>>(`/api/v1/admin/leads/${editingLead.id}`, payload);
@@ -349,7 +375,7 @@ export default function LeadGenerationPage() {
         toast.success('Manual lead added');
       }
       setLeadEditorOpen(false);
-      await loadLeads(false);
+      await loadLeads(false); await loadCrmDashboard();
     } catch (error: any) {
       toast.error(error?.response?.data?.message || 'Could not save lead');
     } finally { setSavingLead(false); }
@@ -427,8 +453,9 @@ export default function LeadGenerationPage() {
   useEffect(() => { void loadLeads(true, tablePage, tablePageSize, query, statusFilter); }, [tablePage, tablePageSize, query, statusFilter, sortDirection]);
 
   const freshCount = leads.filter((lead) => !lead.googleDataExpired).length;
-  const qualifiedCount = leads.filter((lead) => lead.status === 'QUALIFIED').length;
-  const contactedCount = leads.filter((lead) => lead.status === 'CONTACTED').length;
+  const qualifiedCount = crmDashboard?.byStatus?.QUALIFIED ?? leads.filter((lead) => lead.status === 'QUALIFIED').length;
+  const contactedCount = crmDashboard?.byStatus?.CONTACTED ?? leads.filter((lead) => lead.status === 'CONTACTED').length;
+  const totalCrmLeads = crmDashboard?.totalLeads ?? totalLeadCount;
 
   return (
     <div className="mx-auto w-full max-w-[1600px] space-y-7 pb-10">
@@ -521,6 +548,9 @@ export default function LeadGenerationPage() {
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard label="Total saved leads" value={totalLeadCount} detail="Unique saved leads" icon={<Users className="h-5 w-5" />} />
         <MetricCard label="Details available" value={freshCount} detail="Available lead details" icon={<Building2 className="h-5 w-5" />} />
+        <MetricCard label="Total leads" value={totalCrmLeads} detail="All saved leads" icon={<Users className="h-5 w-5" />} />
+        <MetricCard label="Follow-ups due" value={crmDashboard?.followUpsDue ?? 0} detail="Needs attention" icon={<BellRing className="h-5 w-5" />} />
+        <MetricCard label="Won deals" value={crmDashboard?.wonDeals ?? 0} detail={Object.entries(crmDashboard?.revenueByCurrency ?? {}).map(([currency, amount]) => `${currency} ${amount}`).join(" · ") || "Closed sales"} icon={<CheckCircle2 className="h-5 w-5" />} />
         <MetricCard label="Contacted" value={contactedCount} detail="Outreach started" icon={<Phone className="h-5 w-5" />} />
         <MetricCard label="Qualified" value={qualifiedCount} detail="Ready for next step" icon={<CheckCircle2 className="h-5 w-5" />} />
       </div>
@@ -546,9 +576,9 @@ export default function LeadGenerationPage() {
           <button type="button" onClick={() => void deleteSelectedLeads()} disabled={!selectedLeadIds.length} className="rounded-lg border border-rose-300 px-3 py-2 text-xs font-semibold text-rose-600 disabled:opacity-40">Delete selected</button>
         </div>
         {loading ? <div className="flex items-center justify-center gap-3 p-16 text-sm text-zinc-500"><Loader2 className="h-5 w-5 animate-spin" /> Loading saved leads…</div> : totalLeadCount === 0 ? <div className="flex flex-col items-center px-6 py-16 text-center"><div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-zinc-100 text-zinc-500 dark:bg-zinc-800"><MapPinned className="h-6 w-6" /></div><h3 className="mt-4 font-bold text-zinc-900 dark:text-white">{totalLeadCount ? 'No matching leads' : 'Your lead workspace is ready'}</h3><p className="mt-2 max-w-md text-sm leading-6 text-zinc-500 dark:text-zinc-400">{totalLeadCount ? 'Try changing the search text or status filter.' : 'Run your first business search above. New leads will be saved here and checked against existing Place IDs.'}</p></div> : <>
-          <div className="overflow-x-auto"><table className="w-full min-w-[1260px] text-left"><thead className="bg-zinc-50/80 text-[11px] uppercase tracking-[.12em] text-zinc-500 dark:bg-zinc-950/60"><tr><th className="px-4 py-4"><input type="checkbox" aria-label="Select all visible leads" checked={paginatedLeads.length > 0 && paginatedLeads.every((lead) => selectedLeadIds.includes(lead.id))} onChange={(event) => event.target.checked ? selectVisiblePage() : setSelectedLeadIds((current) => current.filter((id) => !paginatedLeads.some((lead) => lead.id === id)))} /></th><th className="px-4 py-4 font-semibold">Lead ID</th><th className="px-6 py-4 font-semibold">Business</th><th className="px-4 py-4 font-semibold">Website</th><th className="px-4 py-4 font-semibold">Rating</th><th className="px-4 py-4 font-semibold">Search</th><th className="px-4 py-4 font-semibold">Status</th><th className="px-4 py-4 font-semibold">Created</th><th className="px-4 py-4 font-semibold">Data expiry</th><th className="px-6 py-4 text-right font-semibold">Actions</th></tr></thead><tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">{paginatedLeads.map((lead) => {
+          <div className="overflow-x-auto"><table className="w-full min-w-[1260px] text-left"><thead className="bg-zinc-50/80 text-[11px] uppercase tracking-[.12em] text-zinc-500 dark:bg-zinc-950/60"><tr><th className="px-4 py-4"><input type="checkbox" aria-label="Select all visible leads" checked={paginatedLeads.length > 0 && paginatedLeads.every((lead) => selectedLeadIds.includes(lead.id))} onChange={(event) => event.target.checked ? selectVisiblePage() : setSelectedLeadIds((current) => current.filter((id) => !paginatedLeads.some((lead) => lead.id === id)))} /></th><th className="px-4 py-4 font-semibold">Lead ID</th><th className="px-6 py-4 font-semibold">Business</th><th className="px-4 py-4 font-semibold">Website</th><th className="px-4 py-4 font-semibold">Rating</th><th className="px-4 py-4 font-semibold">Search</th><th className="px-4 py-4 font-semibold">Status</th><th className="px-4 py-4 font-semibold">Follow-up</th><th className="px-4 py-4 font-semibold">Notes</th><th className="px-4 py-4 font-semibold">Created</th><th className="px-4 py-4 font-semibold">Data expiry</th><th className="px-6 py-4 text-right font-semibold">Actions</th></tr></thead><tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">{paginatedLeads.map((lead) => {
             const status = STATUS_OPTIONS.find((item) => item.value === lead.status) ?? STATUS_OPTIONS[0];
-            return <tr key={lead.id} className={`transition hover:bg-zinc-50/70 dark:hover:bg-zinc-800/30 ${selectedLeadIds.includes(lead.id) ? "bg-brand-500/5" : ""}`}><td className="px-4 py-4"><input type="checkbox" aria-label={`Select ${lead.businessName ?? "lead"}`} checked={selectedLeadIds.includes(lead.id)} onChange={() => toggleLeadSelection(lead.id)} /></td><td className="px-4 py-4 font-mono text-xs font-semibold text-zinc-500">#{lead.id}</td><td className="max-w-[360px] px-6 py-4"><div className="flex items-start gap-3"><div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-500/10 text-brand-600 dark:text-brand-300"><Building2 className="h-4 w-4" /></div><div className="min-w-0"><p className="truncate text-sm font-bold text-zinc-900 dark:text-white">{lead.businessName || 'Google Places details expired'}</p><p className="mt-1 line-clamp-2 text-xs text-zinc-500 dark:text-zinc-400">{lead.formattedAddress || (lead.googleDataExpired ? 'Details cleared under retention policy' : 'Address not available')}</p>{lead.internationalPhone && <p className="mt-1 text-xs text-zinc-500">{lead.internationalPhone}</p>}</div></div></td><td className="px-4 py-4">{lead.websiteUrl ? <a href={lead.websiteUrl} target="_blank" rel="noreferrer" className="inline-flex max-w-[180px] items-center gap-1.5 text-sm font-medium text-brand-600 hover:underline dark:text-brand-300"><Globe2 className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{safeHost(lead.websiteUrl)}</span><ArrowUpRight className="h-3 w-3 shrink-0" /></a> : <span className="text-xs text-zinc-400">Not available</span>}</td><td className="px-4 py-4"><div className="min-w-[110px]"><p className="text-sm font-semibold text-amber-600">{lead.rating != null ? `★ ${lead.rating.toFixed(1)} / 5` : "—"}</p><p className="text-xs text-zinc-500">{lead.userRatingCount != null ? `${lead.userRatingCount.toLocaleString()} ratings` : "No rating count"}</p></div></td><td className="px-4 py-4"><p className="text-sm text-zinc-700 dark:text-zinc-300">{lead.searchKeyword}</p><p className="mt-1 text-xs text-zinc-500">{lead.searchCity}</p></td><td className="px-4 py-4"><select aria-label={`Status for ${lead.businessName ?? lead.placeId}`} value={lead.status} onChange={(event) => void updateStatus(lead, event.target.value as LeadStatus)} className={`max-w-[150px] rounded-full border-0 px-2.5 py-1.5 text-xs font-semibold outline-none ring-1 ring-inset ring-current/10 ${status.classes}`}>{STATUS_OPTIONS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></td><td className="px-4 py-4 whitespace-nowrap text-xs text-zinc-500">{formatDate(lead.createdAt)}</td><td className="px-4 py-4"><span className={`inline-flex items-center gap-1.5 text-xs ${lead.googleDataExpired ? 'text-amber-600 dark:text-amber-300' : 'text-zinc-500 dark:text-zinc-400'}`}>{lead.googleSourced !== false ? <Clock3 className="h-3.5 w-3.5" /> : <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-emerald-600">Manual</span>}{lead.googleSourced === false ? 'No expiry' : lead.googleDataExpired ? 'Expired' : formatDate(lead.googleDataExpiresAt)}</span></td><td className="px-6 py-4"><div className="flex justify-end gap-2">{lead.googleMapsUrl ? <a href={lead.googleMapsUrl} target="_blank" rel="noreferrer" aria-label="Open Google Maps" title="Open Google Maps" className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-zinc-200 text-zinc-600 transition hover:border-brand-500 hover:text-brand-600 dark:border-zinc-700 dark:text-zinc-300"><MapPin className="h-4 w-4" /></a> : null}{lead.websiteUrl && <a href={lead.websiteUrl} target="_blank" rel="noreferrer" aria-label="Open website" title="Open website" className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-zinc-200 text-zinc-600 transition hover:border-brand-500 hover:text-brand-600 dark:border-zinc-700 dark:text-zinc-300"><ExternalLink className="h-4 w-4" /></a>}<button type="button" onClick={() => openEditLead(lead)} aria-label="Edit lead" title="Edit lead" className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-zinc-200 text-zinc-600 hover:border-brand-500 hover:text-brand-600 dark:border-zinc-700 dark:text-zinc-300"><Pencil className="h-4 w-4" /></button><button type="button" onClick={() => void deleteLead(lead)} aria-label="Delete lead" title="Delete lead" className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 dark:border-rose-900/50 dark:text-rose-300"><Trash2 className="h-4 w-4" /></button></div></td></tr>;
+            return <tr key={lead.id} className={`transition hover:bg-zinc-50/70 dark:hover:bg-zinc-800/30 ${selectedLeadIds.includes(lead.id) ? "bg-brand-500/5" : ""}`}><td className="px-4 py-4"><input type="checkbox" aria-label={`Select ${lead.businessName ?? "lead"}`} checked={selectedLeadIds.includes(lead.id)} onChange={() => toggleLeadSelection(lead.id)} /></td><td className="px-4 py-4 font-mono text-xs font-semibold text-zinc-500">#{lead.id}</td><td className="max-w-[360px] px-6 py-4"><div className="flex items-start gap-3"><div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-500/10 text-brand-600 dark:text-brand-300"><Building2 className="h-4 w-4" /></div><div className="min-w-0"><p className="truncate text-sm font-bold text-zinc-900 dark:text-white">{lead.businessName || 'Google Places details expired'}</p><p className="mt-1 line-clamp-2 text-xs text-zinc-500 dark:text-zinc-400">{lead.formattedAddress || (lead.googleDataExpired ? 'Details cleared under retention policy' : 'Address not available')}</p>{lead.internationalPhone && <p className="mt-1 text-xs text-zinc-500">{lead.internationalPhone}</p>}</div></div></td><td className="px-4 py-4">{lead.websiteUrl ? <a href={lead.websiteUrl} target="_blank" rel="noreferrer" className="inline-flex max-w-[180px] items-center gap-1.5 text-sm font-medium text-brand-600 hover:underline dark:text-brand-300"><Globe2 className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{safeHost(lead.websiteUrl)}</span><ArrowUpRight className="h-3 w-3 shrink-0" /></a> : <span className="text-xs text-zinc-400">Not available</span>}</td><td className="px-4 py-4"><div className="min-w-[110px]"><p className="text-sm font-semibold text-amber-600">{lead.rating != null ? `★ ${lead.rating.toFixed(1)} / 5` : "—"}</p><p className="text-xs text-zinc-500">{lead.userRatingCount != null ? `${lead.userRatingCount.toLocaleString()} ratings` : "No rating count"}</p></div></td><td className="px-4 py-4"><p className="text-sm text-zinc-700 dark:text-zinc-300">{lead.searchKeyword}</p><p className="mt-1 text-xs text-zinc-500">{lead.searchCity}</p></td><td className="px-4 py-4"><select aria-label={`Status for ${lead.businessName ?? lead.placeId}`} value={lead.status} onChange={(event) => void updateStatus(lead, event.target.value as LeadStatus)} className={`max-w-[150px] rounded-full border-0 px-2.5 py-1.5 text-xs font-semibold outline-none ring-1 ring-inset ring-current/10 ${status.classes}`}>{STATUS_OPTIONS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></td><td className="px-4 py-4 whitespace-nowrap text-xs text-zinc-500">{lead.followUpAt ? new Date(lead.followUpAt).toLocaleString() : "—"}</td><td className="max-w-[180px] px-4 py-4"><span title={lead.notes || ""} className="block truncate text-xs text-zinc-500">{lead.notes || "—"}</span></td><td className="px-4 py-4 whitespace-nowrap text-xs text-zinc-500">{formatDate(lead.createdAt)}</td><td className="px-4 py-4"><span className={`inline-flex items-center gap-1.5 text-xs ${lead.googleDataExpired ? 'text-amber-600 dark:text-amber-300' : 'text-zinc-500 dark:text-zinc-400'}`}>{lead.googleSourced !== false ? <Clock3 className="h-3.5 w-3.5" /> : <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-emerald-600">Manual</span>}{lead.googleSourced === false ? 'No expiry' : lead.googleDataExpired ? 'Expired' : formatDate(lead.googleDataExpiresAt)}</span></td><td className="px-6 py-4"><div className="flex justify-end gap-2">{lead.googleMapsUrl ? <a href={lead.googleMapsUrl} target="_blank" rel="noreferrer" aria-label="Open Google Maps" title="Open Google Maps" className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-zinc-200 text-zinc-600 transition hover:border-brand-500 hover:text-brand-600 dark:border-zinc-700 dark:text-zinc-300"><MapPin className="h-4 w-4" /></a> : null}{lead.websiteUrl && <a href={lead.websiteUrl} target="_blank" rel="noreferrer" aria-label="Open website" title="Open website" className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-zinc-200 text-zinc-600 transition hover:border-brand-500 hover:text-brand-600 dark:border-zinc-700 dark:text-zinc-300"><ExternalLink className="h-4 w-4" /></a>}<button type="button" onClick={() => openEditLead(lead)} aria-label="Edit lead" title="Edit lead" className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-zinc-200 text-zinc-600 hover:border-brand-500 hover:text-brand-600 dark:border-zinc-700 dark:text-zinc-300"><Pencil className="h-4 w-4" /></button><button type="button" onClick={() => void deleteLead(lead)} aria-label="Delete lead" title="Delete lead" className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 dark:border-rose-900/50 dark:text-rose-300"><Trash2 className="h-4 w-4" /></button></div></td></tr>;
           })}</tbody></table></div>
           <div className="flex flex-col gap-4 border-t border-zinc-200/80 px-6 py-4 text-xs text-zinc-500 dark:border-zinc-800">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -563,7 +593,7 @@ export default function LeadGenerationPage() {
               </label>
               <div className="flex items-center gap-2 self-start sm:self-auto">
                 <button type="button" onClick={() => setTablePage((page) => Math.max(1, page - 1))} disabled={safeTablePage <= 1} className="rounded-lg border border-zinc-200 bg-white px-3 py-2 font-semibold text-zinc-700 transition hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800">Previous</button>
-                <span className="min-w-[90px] text-center font-medium text-zinc-700 dark:text-zinc-200">Page {safeTablePage} of {totalTablePages}</span>
+                <span className="min-w-[90px] text-center font-medium text-zinc-700 dark:text-zinc-200">Page {safeTablePage} of {totalTablePages}</span><form className="flex items-center gap-1.5" onSubmit={(event)=>{event.preventDefault();const n=Number(pageJump);if(!Number.isInteger(n)||n<1||n>totalTablePages){toast.error(`Enter a page from 1 to ${totalTablePages}`);return;}setTablePage(n);setPageJump('');}}><input aria-label="Go to lead page" type="number" min={1} max={totalTablePages} value={pageJump} onChange={event=>setPageJump(event.target.value)} placeholder="Page #" className="w-20 rounded-lg border border-zinc-200 bg-white px-2 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-950"/><button type="submit" disabled={!pageJump||totalTablePages<=1} className="rounded-lg border border-zinc-200 bg-white px-3 py-2 font-semibold text-zinc-700 disabled:opacity-40 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200">Go</button></form>
                 <button type="button" onClick={() => setTablePage((page) => Math.min(totalTablePages, page + 1))} disabled={safeTablePage >= totalTablePages} className="rounded-lg border border-zinc-200 bg-white px-3 py-2 font-semibold text-zinc-700 transition hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800">Next</button>
               </div>
             </div>
@@ -576,7 +606,7 @@ export default function LeadGenerationPage() {
         <div><div className="mb-2 flex items-center justify-between"><h3 className="font-semibold">Fields to include</h3><button type="button" className="text-xs font-semibold text-brand-600" onClick={() => setExportFields(['id','placeId','businessName','rating','userRatingCount','formattedAddress','websiteUrl','googleMapsUrl','internationalPhone','searchKeyword','searchCity','status','createdAt','googleDataExpiresAt','googleDataExpired'])}>Select all fields</button></div><div className="grid gap-2 sm:grid-cols-2">{([{key:'id',label:'Lead ID'},{key:'placeId',label:'Google Place ID'},{key:'businessName',label:'Business name'},{key:'rating',label:'Average rating / 5'},{key:'userRatingCount',label:'Number of ratings'},{key:'formattedAddress',label:'Address'},{key:'websiteUrl',label:'Website URL'},{key:'googleMapsUrl',label:'Google Maps URL'},{key:'internationalPhone',label:'Phone'},{key:'searchKeyword',label:'Search keyword'},{key:'searchCity',label:'City'},{key:'status',label:'Lead status'},{key:'createdAt',label:'Created date'},{key:'googleDataExpiresAt',label:'Data expiry date'},{key:'googleDataExpired',label:'Data expired'}] as const).map((field) => <label key={field.key} className="flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-200"><input type="checkbox" checked={exportFields.includes(field.key)} onChange={(event) => setExportFields((current) => event.target.checked ? [...current, field.key] : current.filter((key) => key !== field.key))} />{field.label}</label>)}</div></div>
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><button type="button" onClick={() => setExportDialogOpen(false)} className="rounded-xl border px-4 py-2.5 text-sm font-semibold dark:border-zinc-700">Cancel</button><button type="button" onClick={() => void exportData()} disabled={exporting || exportingExcel || !exportFields.length} className="inline-flex items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"><ArrowDownToLine className="h-4 w-4" />{exporting || exportingExcel ? 'Exporting…' : `Export ${exportFormat.toUpperCase()}`}</button></div>
       </div></div>}
-      {leadEditorOpen && <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-black/60 p-3 sm:p-6" role="dialog" aria-modal="true" aria-labelledby="lead-editor-title"><form onSubmit={saveLead} className="my-auto w-full max-w-2xl space-y-4 rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xl dark:border-zinc-700 dark:bg-zinc-900 sm:p-7"><div className="flex items-start justify-between gap-4"><div><h2 id="lead-editor-title" className="text-xl font-bold text-zinc-900 dark:text-white">{editingLead ? 'Edit lead' : 'Add lead manually'}</h2><p className="mt-1 text-sm text-zinc-500">Manually maintained details are not cleared by Google Places cache expiry.</p></div><button type="button" onClick={() => setLeadEditorOpen(false)} className="rounded-lg p-2 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800" aria-label="Close"><X className="h-5 w-5" /></button></div><div className="grid gap-4 sm:grid-cols-2">{([['businessName','Business name',true],['searchCity','City / location',true],['formattedAddress','Address',false],['websiteUrl','Website URL',false],['googleMapsUrl','Google Maps URL',false],['internationalPhone','Phone number',false],['searchKeyword','Keyword / source note',false]] as const).map(([key,label,required]) => <label key={key} className="block"><span className="mb-1.5 block text-sm font-medium text-zinc-700 dark:text-zinc-200">{label}{required ? ' *' : ''}</span><input required={required} type={key === 'websiteUrl' || key === 'googleMapsUrl' ? 'url' : 'text'} value={leadForm[key]} onChange={(event) => setLeadForm((current) => ({ ...current, [key]: event.target.value }))} className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2.5 text-sm outline-none focus:border-brand-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-white" /></label>)}<label className="block"><span className="mb-1.5 block text-sm font-medium text-zinc-700 dark:text-zinc-200">Status</span><select value={leadForm.status} onChange={(event) => setLeadForm((current) => ({ ...current, status: event.target.value as LeadStatus }))} className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2.5 text-sm dark:border-zinc-700 dark:bg-zinc-950">{STATUS_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label></div><div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end"><button type="button" onClick={() => setLeadEditorOpen(false)} className="rounded-xl border border-zinc-200 px-4 py-2.5 text-sm font-semibold text-zinc-700 dark:border-zinc-700 dark:text-zinc-200">Cancel</button><button type="submit" disabled={savingLead} className="inline-flex items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">{savingLead ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{savingLead ? 'Saving…' : editingLead ? 'Save changes' : 'Add lead'}</button></div></form></div>}
+      {leadEditorOpen && <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-black/60 p-3 sm:p-6" role="dialog" aria-modal="true" aria-labelledby="lead-editor-title"><form onSubmit={saveLead} className="my-auto w-full max-w-2xl space-y-4 rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xl dark:border-zinc-700 dark:bg-zinc-900 sm:p-7"><div className="flex items-start justify-between gap-4"><div><h2 id="lead-editor-title" className="text-xl font-bold text-zinc-900 dark:text-white">{editingLead ? 'Edit lead' : 'Add lead manually'}</h2><p className="mt-1 text-sm text-zinc-500">Manually maintained details are not cleared by Google Places cache expiry.</p></div><button type="button" onClick={() => setLeadEditorOpen(false)} className="rounded-lg p-2 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800" aria-label="Close"><X className="h-5 w-5" /></button></div><div className="grid gap-4 sm:grid-cols-2">{([['businessName','Business name',true],['searchCity','City / location',true],['formattedAddress','Address',false],['websiteUrl','Website URL',false],['googleMapsUrl','Google Maps URL',false],['internationalPhone','Phone number',false],['searchKeyword','Keyword / source note',false]] as const).map(([key,label,required]) => <label key={key} className="block"><span className="mb-1.5 block text-sm font-medium text-zinc-700 dark:text-zinc-200">{label}{required ? ' *' : ''}</span><input required={required} type={key === 'websiteUrl' || key === 'googleMapsUrl' ? 'url' : 'text'} value={leadForm[key]} onChange={(event) => setLeadForm((current) => ({ ...current, [key]: event.target.value }))} className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2.5 text-sm outline-none focus:border-brand-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-white" /></label>)}<label className="block"><span className="mb-1.5 block text-sm font-medium text-zinc-700 dark:text-zinc-200">Status</span><select value={leadForm.status} onChange={(event) => setLeadForm((current) => ({ ...current, status: event.target.value as LeadStatus }))} className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2.5 text-sm dark:border-zinc-700 dark:bg-zinc-950">{STATUS_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label><label className="block"><span className="mb-1.5 block text-sm font-medium">Follow-up date/time</span><input type="datetime-local" value={leadForm.followUpAt} onChange={e=>setLeadForm(c=>({...c,followUpAt:e.target.value}))} className="w-full rounded-xl border px-3 py-2.5 text-sm dark:border-zinc-700 dark:bg-zinc-950" /></label><label className="block sm:col-span-2"><span className="mb-1.5 block text-sm font-medium">Notes</span><textarea rows={3} value={leadForm.notes} onChange={e=>setLeadForm(c=>({...c,notes:e.target.value}))} placeholder="Call notes, objections, requested demo, next steps…" className="w-full rounded-xl border px-3 py-2.5 text-sm dark:border-zinc-700 dark:bg-zinc-950" /></label><label className="block"><span className="mb-1.5 block text-sm font-medium">Closing amount (Won/Converted)</span><input type="number" min="0" step="0.01" value={leadForm.closingAmount} onChange={e=>setLeadForm(c=>({...c,closingAmount:e.target.value}))} className="w-full rounded-xl border px-3 py-2.5 text-sm dark:border-zinc-700 dark:bg-zinc-950" /></label><label className="block"><span className="mb-1.5 block text-sm font-medium">Currency (ISO 4217)</span><input maxLength={3} value={leadForm.closingCurrency} onChange={e=>setLeadForm(c=>({...c,closingCurrency:e.target.value.toUpperCase()}))} placeholder="USD / CAD / GBP / INR" className="w-full rounded-xl border px-3 py-2.5 text-sm uppercase dark:border-zinc-700 dark:bg-zinc-950" /></label></div><div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end"><button type="button" onClick={() => setLeadEditorOpen(false)} className="rounded-xl border border-zinc-200 px-4 py-2.5 text-sm font-semibold text-zinc-700 dark:border-zinc-700 dark:text-zinc-200">Cancel</button><button type="submit" disabled={savingLead} className="inline-flex items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">{savingLead ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{savingLead ? 'Saving…' : editingLead ? 'Save changes' : 'Add lead'}</button></div></form></div>}
     </div>
   );
 }
