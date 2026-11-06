@@ -68,8 +68,21 @@ export function isTransientError(error: unknown): boolean {
 
 // ─── Request interceptor: attach access token from the store ───
 apiClient.interceptors.request.use(
-  (config: InternalAxiosRequestConfig) => {
-    const { accessToken } = useAuthStore.getState();
+  async (config: InternalAxiosRequestConfig) => {
+    let { accessToken } = useAuthStore.getState();
+    if (typeof window !== 'undefined') {
+      try {
+        const workspace = JSON.parse(localStorage.getItem('meetingautomator-lead-workspace-session') || 'null');
+        if (workspace?.roleKey === 'WORKSPACE_ADMIN') {
+          const { getWorkspaceFirebaseAuth } = await import('@/lib/firebaseClient');
+          const firebaseUser = getWorkspaceFirebaseAuth().currentUser;
+          if (firebaseUser) {
+            accessToken = await firebaseUser.getIdToken();
+            useAuthStore.getState().setTokens(accessToken, 'workspace-firebase');
+          }
+        }
+      } catch { /* AuthProvider handles missing/invalid Firebase workspace sessions. */ }
+    }
     if (accessToken) {
       config.headers.Authorization = `Bearer ${accessToken}`;
     }
@@ -119,6 +132,27 @@ apiClient.interceptors.response.use(
     }
 
     const status = error.response?.status;
+
+    if (status === 401 && !originalRequest._retry && typeof window !== 'undefined') {
+      try {
+        const workspace = JSON.parse(localStorage.getItem('meetingautomator-lead-workspace-session') || 'null');
+        if (workspace?.roleKey === 'WORKSPACE_ADMIN') {
+          originalRequest._retry = true;
+          const { getWorkspaceFirebaseAuth } = await import('@/lib/firebaseClient');
+          const firebaseUser = getWorkspaceFirebaseAuth().currentUser;
+          if (!firebaseUser) throw new AuthInvalidError('Firebase Admin session is unavailable.');
+          const freshToken = await firebaseUser.getIdToken(true);
+          useAuthStore.getState().setTokens(freshToken, 'workspace-firebase');
+          originalRequest.headers.Authorization = `Bearer ${freshToken}`;
+          return apiClient(originalRequest);
+        }
+      } catch (workspaceRefreshError) {
+        useAuthStore.getState().clearAuth();
+        localStorage.removeItem('meetingautomator-lead-workspace-session');
+        window.dispatchEvent(new Event('auth:session-expired'));
+        return Promise.reject(workspaceRefreshError);
+      }
+    }
 
     if (status === 401 && !originalRequest._retry) {
       if (isRefreshing) {

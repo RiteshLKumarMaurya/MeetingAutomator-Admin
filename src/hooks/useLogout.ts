@@ -6,6 +6,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '@/store/authStore';
 import { authApi } from '@/services/api';
 import { isNetworkError } from '@/lib/apiClient';
+import { clearWorkspaceSession, getWorkspaceSession } from '@/lib/workspaceApi';
 
 /**
  * The one and only place logout logic lives. Composes:
@@ -29,8 +30,17 @@ export function useLogout() {
       if (inFlight.current) return;
       inFlight.current = true;
 
+      const workspaceSession = getWorkspaceSession();
+      if (workspaceSession?.roleKey === 'WORKSPACE_ADMIN') {
+        try {
+          const { getWorkspaceFirebaseAuth } = await import('@/lib/firebaseClient');
+          const { signOut } = await import('firebase/auth');
+          await signOut(getWorkspaceFirebaseAuth());
+        } catch { /* Local logout must still complete. */ }
+        clearWorkspaceSession();
+      }
       try {
-        await authApi.logout();
+        if (workspaceSession?.roleKey !== 'WORKSPACE_ADMIN') await authApi.logout();
       } catch (err) {
         // Backend unreachable or already-invalid session — fine, we still
         // proceed with local logout. Only rethrow truly unexpected cases
