@@ -7,10 +7,6 @@ import { useAuthStore } from '@/store/authStore';
 import { authApi, userApi } from '@/services/api';
 import { isAuthError } from '@/lib/apiClient';
 import { useNetworkStatusEffect } from '@/hooks/useNetworkStatus';
-import { onIdTokenChanged } from 'firebase/auth';
-import { getWorkspaceFirebaseAuth } from '@/lib/firebaseClient';
-import { clearWorkspaceSession, getWorkspaceSession } from '@/lib/workspaceApi';
-import type { UserProfileResponse } from '@/types';
 
 /**
  * Owns the app-boot authentication lifecycle:
@@ -51,7 +47,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // ── Boot-time validation of a persisted session ──────────────────────
   useEffect(() => {
     if (!isHydrated || status !== 'authenticating') return;
-    if (getWorkspaceSession()?.roleKey === 'WORKSPACE_ADMIN') return;
 
     let cancelled = false;
 
@@ -100,45 +95,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isHydrated, status, accessToken]);
-
-
-  // Workspace Admin sessions use Firebase email/password and are deliberately
-  // separate from the legacy MeetingAutomator phone/password JWT session.
-  useEffect(() => {
-    if (!isHydrated || getWorkspaceSession()?.roleKey !== 'WORKSPACE_ADMIN') return;
-    let cancelled = false;
-    let auth: ReturnType<typeof getWorkspaceFirebaseAuth>;
-    try { auth = getWorkspaceFirebaseAuth(); }
-    catch { clearWorkspaceSession(); clearAuth(); return; }
-    const unsubscribe = onIdTokenChanged(auth, async (firebaseUser) => {
-      if (!firebaseUser) {
-        if (!cancelled) { clearWorkspaceSession(); clearAuth(); queryClient.clear(); }
-        return;
-      }
-      try {
-        const token = await firebaseUser.getIdToken();
-        const api = (process.env.NEXT_PUBLIC_API_URL || '').replace(/\/$/, '');
-        const response = await fetch(`${api}/api/v1/lead-workspace/auth/admin`, {
-          method: 'POST', headers: { Authorization: `Bearer ${token}` }, cache: 'no-store'
-        });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.message || 'Firebase Admin account is not linked.');
-        if (cancelled) return;
-        const profile = {
-          id: data.companyId, email: data.email || firebaseUser.email, phone: null,
-          fullName: data.companyName, mediaProfile: null, blocked: false,
-          roleName: 'ROLE_ADMIN', settings: null, webLinks: [], addresses: []
-        } as unknown as UserProfileResponse;
-        if (useAuthStore.getState().accessToken) useAuthStore.getState().setTokens(token, 'workspace-firebase');
-        else useAuthStore.getState().setAuth(profile, token, 'workspace-firebase');
-        setUser(profile);
-        setStatus('authenticated');
-      } catch {
-        if (!cancelled) { clearWorkspaceSession(); clearAuth(); queryClient.clear(); }
-      }
-    });
-    return () => { cancelled = true; unsubscribe(); };
-  }, [isHydrated, clearAuth, queryClient, setStatus, setUser]);
 
   // ── Listen for definitive, backend-confirmed session expiry ──────────
   useEffect(() => {

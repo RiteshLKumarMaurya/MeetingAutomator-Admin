@@ -6,7 +6,7 @@ import { useEffect, useState, useRef } from 'react';
 import {
   LayoutDashboard, FolderKanban, Package, Layers, Cpu,
   Image, Star, ListChecks, Link2, Globe, Settings, Users, ShieldCheck,
-  Menu, LogOut, ChevronRight, Layers2, ChevronDown, Bell, CalendarDays, Tag, PanelTop, Mail, MapPinned, PanelLeftClose, PanelLeftOpen, Workflow, Bot,
+  Menu, LogOut, ChevronRight, Layers2, ChevronDown, Bell, CalendarDays, Tag, PanelTop, Mail, PanelLeftClose, PanelLeftOpen,
 } from 'lucide-react';
 import { useMe } from '@/hooks/useApi';
 import { useAuthStore } from '@/store/authStore';
@@ -21,10 +21,6 @@ const navItems = [
   { href: '/dashboard/bookings', label: 'Consultations', icon: CalendarDays, exact: true, group: 'Workspace' },
   { href: '/dashboard/bookings/settings', label: 'Booking Settings', icon: Settings, exact: true, group: 'Workspace' },
   { href: '/dashboard/contacts', label: 'Contact Requests', icon: Mail, exact: true, group: 'Workspace' },
-  { href: '/dashboard/leads', label: 'Lead Generation', icon: MapPinned, exact: true, group: 'Workspace' },
-  { href: '/dashboard/outreach', label: 'Outreach Workspace', icon: Workflow, exact: true, group: 'Workspace' },
-  { href: '/dashboard/outreach/replies', label: 'Reply Inbox', icon: Mail, exact: true, group: 'Workspace' },
-  { href: '/dashboard/leads/research', label: 'AI Lead Research', icon: Bot, exact: true, group: 'Workspace' },
   { href: '/dashboard/projects', label: 'Projects', icon: FolderKanban, group: 'Business' },
   { href: '/dashboard/bundles', label: 'Project Bundles', icon: Layers2, group: 'Business' },
   { href: '/dashboard/packages', label: 'Packages', icon: Package, group: 'Business' },
@@ -301,7 +297,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         )}
 
         <main className="admin-main flex-1 overflow-y-auto px-4 pb-6 pt-5 md:px-7 md:pb-8 md:pt-6">
-          <div className={cn("mx-auto w-full", pathname === "/dashboard/leads" ? "max-w-none" : "max-w-7xl")}>
+          <div className="mx-auto w-full max-w-7xl">
             {isLoading && !me ? (
               <div className="flex items-center justify-center min-h-[400px]">
                 <div className="w-6 h-6 border-2 border-brand-500 border-t-transparent rounded-full animate-spin" />

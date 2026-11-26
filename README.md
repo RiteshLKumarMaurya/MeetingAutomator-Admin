@@ -1,54 +1,36 @@
-# Meeting Automator — Independent Admin Frontend
+# Meeting Automator — Admin Console
 
-This is the standalone administrator frontend for Meeting Automator. It is intentionally separated from the public/user-facing frontend and is designed to be hosted on its own domain/subdomain.
+Independent Next.js administrator application. Public website, backend API and admin console are deployed as separate repositories/services.
 
-## Included modules
+## Active modules
 
-- Overview
-- Consultations
-- Consultation Settings
-- Projects
-- Project Bundles
-- Packages
-- Services
-- Technologies
-- Testimonials
-- Features
-- Banners
-- Web Links
-- Links
-- Users & Roles
-- Notifications
-- Technical/System Settings
+- Operations overview
+- Consultations and booking settings
+- Contact requests
+- Projects and project bundles
+- Packages, offers and services
+- Technologies, testimonials, features and banners
+- Site modules, web links and links
+- Users, roles, notifications and system settings
 
-## Environment
+Lead generation, AI lead research and outreach screens have been removed.
 
-Create `.env.local`:
+## Coolify deployment
 
-```env
-NEXT_PUBLIC_API_URL=http://localhost:8057
-NEXT_PUBLIC_GOOGLE_CLIENT_ID=YOUR_GOOGLE_WEB_CLIENT_ID
-NEXT_PUBLIC_MEDIA_BASE_URL=https://media.meetingautomator.com
-```
+- Create a separate Coolify application from this repository.
+- Build Pack: **Dockerfile**
+- Dockerfile path: `/Dockerfile`
+- Base directory: `/`
+- Container port: `3000`
+- Health check: `GET /login`
+- Recommended domain: `https://admin.meetingautomator.com`
 
-The browser never receives backend credentials. Authentication is JWT based and administrator access is enforced by the backend `ROLE_ADMIN` authority.
+Set the existing `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_GOOGLE_CLIENT_ID` and `NEXT_PUBLIC_MEDIA_BASE_URL` variables in Coolify as appropriate. Keep secrets out of `NEXT_PUBLIC_*` variables. The Next.js app is configured for standalone output and the Dockerfile runs the standalone server.
 
-## Run
+## Local
 
 ```bash
 npm ci
 npm run build
 npm start
 ```
-
-For local development:
-
-```bash
-npm run dev
-```
-
-## Hosting
-
-Recommended independent URL: `https://admin.meetingautomator.com`.
-
-Add the exact admin origin to the backend `MEETING_AUTOMATOR_ALLOWED_ORIGINS` environment variable. Google OAuth must also allow the exact admin origin.
