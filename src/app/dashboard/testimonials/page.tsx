@@ -142,10 +142,6 @@ function TestimonialModal({
       toast.error('Review text is required');
       return;
     }
-    if (!testimonial && !thumbFile) {
-      toast.error('Thumbnail image is required');
-      return;
-    }
 
     setSaving(true);
     try {
@@ -166,11 +162,7 @@ function TestimonialModal({
         })),
       };
       if (!testimonial) {
-        if (!clientId) {
-          toast.error('Client ID is required for new testimonials');
-          return;
-        }
-        payload.clientId = Number(clientId);
+        if (clientId) payload.clientId = Number(clientId);
       } else {
         if (removeBannerIds.length) payload.removeBannerIds = removeBannerIds;
         if (clientId) payload.clientId = Number(clientId);
@@ -251,7 +243,7 @@ function TestimonialModal({
               </label>
             </div>
             <div>
-              <label className="text-xs font-semibold text-zinc-500 mb-1 block">Client User ID {!testimonial && '*'}</label>
+              <label className="text-xs font-semibold text-zinc-500 mb-1 block">Client User ID (optional)</label>
               <input className="input-base" type="number" value={clientId} onChange={e => setClientId(e.target.value)} placeholder="Link to registered user" />
             </div>
           </div>
@@ -263,7 +255,7 @@ function TestimonialModal({
               <textarea className="input-base resize-none" rows={4} value={review} onChange={e => setReview(e.target.value)} placeholder="What did the client say?" />
             </div>
             <div>
-              <label className="text-xs font-semibold text-zinc-500 mb-1 block">Thumbnail Image {!testimonial && '*'}</label>
+              <label className="text-xs font-semibold text-zinc-500 mb-1 block">Thumbnail Image (optional)</label>
               <div className="flex items-start gap-3">
                 {thumbPreview ? (
                   <div className="relative w-16 h-16 rounded-lg overflow-hidden border">
@@ -492,7 +484,7 @@ export default function AdminTestimonialsPage() {
   const [search, setSearch] = useState('');
   const [modal, setModal] = useState<{ open: boolean; testimonial?: TestimonialResponse | null }>({ open: false });
   const [viewModal, setViewModal] = useState<TestimonialResponse | null>(null);
-  const { data, isLoading, refetch } = useAdminTestimonials(page, 10);
+  const { data, isLoading, refetch } = useAdminTestimonials(page, 100);
   const { mutateAsync: deleteTestimonial } = useDeleteTestimonial();
   const qc = useQueryClient();
 
@@ -537,6 +529,23 @@ export default function AdminTestimonialsPage() {
         </div>
       </div>
 
+      {(data?.content ?? []).filter(t => t.approvalStatus === 'PENDING').length > 0 && (
+        <section className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 dark:border-amber-900 dark:bg-amber-950/20">
+          <div className="mb-3 flex items-center justify-between">
+            <div><h2 className="font-semibold text-amber-900 dark:text-amber-200">Pending customer submissions</h2><p className="text-xs text-amber-800/70 dark:text-amber-300/70">Review these before they appear on the public website.</p></div>
+            <span className="rounded-full bg-amber-200 px-2.5 py-1 text-xs font-bold text-amber-900">{(data?.content ?? []).filter(t => t.approvalStatus === 'PENDING').length} pending</span>
+          </div>
+          <div className="space-y-2">
+            {(data?.content ?? []).filter(t => t.approvalStatus === 'PENDING').map(t => (
+              <div key={`pending-${t.id}`} className="flex flex-col gap-3 rounded-xl border border-amber-200 bg-white p-3 dark:border-amber-900 dark:bg-zinc-900 sm:flex-row sm:items-center">
+                <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><strong className="text-sm">{t.clientName}</strong><span className="text-xs text-zinc-500">{t.companyName || 'Customer submission'}</span><span className="text-xs text-amber-700">{t.rating}/5 ★</span></div><p className="mt-1 line-clamp-2 text-sm text-zinc-600 dark:text-zinc-300">{t.review}</p></div>
+                <div className="flex shrink-0 gap-2"><button onClick={async()=>{try{await adminApi.approveTestimonial(t.id);toast.success('Testimonial approved and published');await qc.invalidateQueries({queryKey:['admin','testimonials']});}catch{toast.error('Could not approve testimonial');}}} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white">Approve</button><button onClick={async()=>{try{await adminApi.rejectTestimonial(t.id);toast.success('Testimonial rejected');await qc.invalidateQueries({queryKey:['admin','testimonials']});}catch{toast.error('Could not reject testimonial');}}} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-600">Reject</button></div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       <div className="relative">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4" />
         <input className="input-base pl-9" placeholder="Search..." value={search} onChange={e => setSearch(e.target.value)} />
@@ -579,7 +588,7 @@ export default function AdminTestimonialsPage() {
                     <td><div className="flex gap-0.5">{Array(5).fill(0).map((_, i) => <Star key={`star-${i}`} className={cn('w-3.5 h-3.5', i < t.rating ? 'fill-amber-400 text-amber-400' : 'text-zinc-300')} />)}</div></td>
                     <td className="text-xs text-zinc-500 max-w-[200px] truncate">{t.review}</td>
                     <td>{t.featured ? <span className="badge-amber text-xs">Featured</span> : '—'}</td>
-                    <td><span className={cn('text-xs px-2 py-0.5 rounded-full', t.active ? 'bg-emerald-50 text-emerald-600' : 'bg-zinc-100')}>{t.active ? 'Active' : 'Inactive'}</span></td>
+                    <td><span className={cn('text-xs px-2 py-0.5 rounded-full', t.approvalStatus === 'PENDING' ? 'bg-amber-100 text-amber-700' : t.approvalStatus === 'REJECTED' ? 'bg-rose-100 text-rose-700' : t.active ? 'bg-emerald-50 text-emerald-600' : 'bg-zinc-100')}>{t.approvalStatus || (t.active ? 'APPROVED' : 'INACTIVE')}</span></td>
                     <td className="text-xs">{t.createdAt ? formatDate(t.createdAt) : '—'}</td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-1">

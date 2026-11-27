@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, useRef } from 'react';
 import {
   LayoutDashboard, FolderKanban, Package, Layers, Cpu,
-  Image, Star, ListChecks, Link2, Globe, Settings, Users, ShieldCheck,
+  Image, Star, ListChecks, Link2, Globe, Settings, Users, ShieldCheck, Play,
   Menu, LogOut, ChevronRight, Layers2, ChevronDown, Bell, CalendarDays, Tag, PanelTop, Mail, PanelLeftClose, PanelLeftOpen,
 } from 'lucide-react';
 import { useMe } from '@/hooks/useApi';
@@ -28,6 +28,7 @@ const navItems = [
   { href: '/dashboard/services', label: 'Services', icon: Layers, group: 'Business' },
   { href: '/dashboard/technologies', label: 'Technologies', icon: Cpu, group: 'Content' },
   { href: '/dashboard/testimonials', label: 'Testimonials', icon: Star, group: 'Content' },
+  { href: '/dashboard/website-videos', label: 'Take a Glance Videos', icon: Play, group: 'Content' },
   { href: '/dashboard/features', label: 'Features', icon: ListChecks, group: 'Content' },
   { href: '/dashboard/banners', label: 'Banners', icon: Image, group: 'Content' },
   { href: '/dashboard/site-modules', label: 'Site Modules', icon: PanelTop, group: 'Content' },

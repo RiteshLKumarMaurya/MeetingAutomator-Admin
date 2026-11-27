@@ -1,5 +1,5 @@
 import apiClient from '@/lib/apiClient';
-import type {
+import type { WebsiteVideoResponse,
   ApiResponse, PageResponse, ServiceResponse, ProjectResponse,
   ProjectBundleResponse, PackageResponse, TechnologyResponse,
   TestimonialResponse, BannerResponse,
@@ -316,6 +316,14 @@ disableTestimonial: (id: number) =>
   apiClient.patch<ApiResponse<TestimonialResponse>>(`/api/v1/admin/testimonials/${id}/disable`),
 deleteTestimonial: (id: number) =>
   apiClient.delete<ApiResponse<void>>(`/api/v1/admin/testimonials/${id}`),
+approveTestimonial: (id: number) => apiClient.patch<ApiResponse<TestimonialResponse>>(`/api/v1/admin/testimonials/${id}/approve`),
+rejectTestimonial: (id: number) => apiClient.patch<ApiResponse<TestimonialResponse>>(`/api/v1/admin/testimonials/${id}/reject`),
+getWebsiteVideos: () => apiClient.get<ApiResponse<WebsiteVideoResponse[]>>('/api/v1/admin/website-videos'),
+createWebsiteVideo: (data: Partial<WebsiteVideoResponse>) => apiClient.post<ApiResponse<WebsiteVideoResponse>>('/api/v1/admin/website-videos', data),
+updateWebsiteVideo: (id: number, data: Partial<WebsiteVideoResponse>) => apiClient.put<ApiResponse<WebsiteVideoResponse>>(`/api/v1/admin/website-videos/${id}`, data),
+enableWebsiteVideo: (id: number) => apiClient.patch<ApiResponse<WebsiteVideoResponse>>(`/api/v1/admin/website-videos/${id}/enable`),
+disableWebsiteVideo: (id: number) => apiClient.patch<ApiResponse<WebsiteVideoResponse>>(`/api/v1/admin/website-videos/${id}/disable`),
+deleteWebsiteVideo: (id: number) => apiClient.delete<ApiResponse<void>>(`/api/v1/admin/website-videos/${id}`),
 
   // ── Banners (Admin) ─────────────────────────────────────────
 getBanners: () => apiClient.get<ApiResponse<BannerResponse[]>>('/api/v1/admin/banners'),

@@ -295,7 +295,10 @@ export interface TestimonialResponse {
   links: TestimonialLinkResponse[];
   featured: boolean;
   active: boolean;
-  clientId: number;
+  approvalStatus?: 'PENDING' | 'APPROVED' | 'REJECTED';
+  reviewedAt?: string | null;
+  reviewedBy?: number | null;
+  clientId: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -933,4 +936,12 @@ export interface UpdateConsultationSettingsRequest {
   maxReschedulesPer24Hours: number;
   timezone: string;
   workingDays: ConsultationSettingsResponse['workingDays'];
+}
+
+
+export interface WebsiteVideoResponse {
+  id: number; title: string; description?: string | null; videoUrl: string;
+  platform: 'YOUTUBE' | 'INSTAGRAM' | 'VIMEO' | 'OTHER';
+  category: 'TESTIMONIAL' | 'DEMO_INSIGHT'; thumbnailUrl?: string | null;
+  displayOrder: number; active: boolean; createdAt: string; updatedAt: string;
 }
