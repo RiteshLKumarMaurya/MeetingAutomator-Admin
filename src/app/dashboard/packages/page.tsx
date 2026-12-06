@@ -12,7 +12,16 @@ import { getMediaUrl } from '@/lib/cdn';;
 import { formatPrice, formatDate, cn } from '@/lib/utils';
 import toast from 'react-hot-toast';
 import { useQueryClient } from '@tanstack/react-query';
-import type { PackageResponse, ServiceResponse, CurrencyCode, PaymentMode } from '@/types';
+import type { PackageResponse, ServiceResponse, CurrencyCode, PaymentMode, BillingCycle } from '@/types';
+
+const BILLING_CYCLES: { value: BillingCycle; label: string; hint: string; suffix: string }[] = [
+  { value: 'ONE_TIME', label: 'One-time', hint: 'Pay once', suffix: 'one-time' },
+  { value: 'MONTHLY', label: 'Monthly', hint: 'Every month', suffix: '/ month' },
+  { value: 'YEARLY', label: 'Yearly', hint: 'Every year', suffix: '/ year' },
+];
+
+const billingSuffix = (c?: BillingCycle | null) =>
+  BILLING_CYCLES.find(b => b.value === (c ?? 'ONE_TIME'))?.suffix ?? 'one-time';
 
 const CURRENCIES: { value: CurrencyCode; label: string; symbol: string }[] = [
   { value: 'INR', label: 'Indian Rupee', symbol: '₹' },
@@ -46,6 +55,7 @@ function PackageModal({
     (pkg?.currencyCode ?? 'CAD') as CurrencyCode
   );
   const [paymentMode, setPaymentMode] = useState<PaymentMode>(pkg?.paymentMode ?? 'NONE');
+  const [billingCycle, setBillingCycle] = useState<BillingCycle>(pkg?.billingCycle ?? 'ONE_TIME');
   const [displayOrder, setDisplayOrder] = useState(pkg?.displayOrder ?? 0);
   const [featured, setFeatured] = useState(pkg?.featured ?? false);
   const [active, setActive] = useState(pkg?.active ?? true);
@@ -249,6 +259,7 @@ function PackageModal({
         price: numericPrice,
         currencyCode,
         paymentMode,
+        billingCycle,
         displayOrder: Number(displayOrder),
         featured,
         active,
@@ -317,6 +328,28 @@ function PackageModal({
                 </select>
                 <p className="text-[11px] text-zinc-400 mt-1">For Canadian customers, select Canadian Dollar (CAD). Existing packages keep their saved currency until you change and save it.</p>
               </div>
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-zinc-500 mb-1 block">Billing Type *</label>
+              <div className="grid grid-cols-3 gap-2">
+                {BILLING_CYCLES.map(b => (
+                  <button
+                    key={b.value}
+                    type="button"
+                    onClick={() => setBillingCycle(b.value)}
+                    className={cn(
+                      'rounded-xl border px-3 py-2 text-left transition-colors',
+                      billingCycle === b.value
+                        ? 'border-brand-500 bg-brand-50 dark:bg-brand-500/10 text-brand-700 dark:text-brand-300'
+                        : 'border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:border-zinc-400'
+                    )}
+                  >
+                    <span className="block text-sm font-semibold">{b.label}</span>
+                    <span className="block text-[11px] opacity-70">{b.hint}</span>
+                  </button>
+                ))}
+              </div>
+              <p className="text-[11px] text-zinc-400 mt-1">Shown on the website next to the price: one-time payment, per month, or per year.</p>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -462,7 +495,7 @@ function PackageViewModal({
             {pkg.iconImage && <img src={getMediaUrl(pkg.iconImage)} alt={pkg.name} className="w-16 h-16 rounded-lg object-cover" />}
             <div>
               <p className="text-sm text-zinc-500">Slug: <span className="font-mono">{pkg.slug}</span></p>
-              <p className="text-sm text-zinc-500">Price: {formatPrice(pkg.price, pkg.currencyCode)}</p>
+              <p className="text-sm text-zinc-500">Price: {formatPrice(pkg.price, pkg.currencyCode)} <span className="text-xs">({billingSuffix(pkg.billingCycle)})</span></p>
               <p className="text-sm text-zinc-500">Display Order: {pkg.displayOrder}</p>
               <div className="flex gap-2 mt-1">
                 {pkg.featured && <span className="badge-amber text-xs">Featured</span>}
@@ -639,6 +672,7 @@ export default function AdminPackagesPage() {
                       <span className="text-sm font-bold text-brand-600 dark:text-brand-400">
                         {formatPrice(p.price, p.currencyCode)}
                       </span>
+                      <span className="block text-[11px] text-zinc-400">{billingSuffix(p.billingCycle)}</span>
                     </td>
                     <td className="px-4 py-3 text-sm text-zinc-500">{p.services?.length ?? 0} services</td>
                     <td className="px-4 py-3">

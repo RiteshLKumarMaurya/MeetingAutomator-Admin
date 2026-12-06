@@ -491,6 +491,7 @@ export interface ServiceTechnologyResponse {
 // ============================================================
 export type CurrencyCode = 'INR' | 'USD' | 'CAD' | 'EUR' | 'GBP' | 'AED';
 export type PaymentMode = 'NONE' | 'PRE_PAYMENT' | 'POST_PAYMENT';
+export type BillingCycle = 'ONE_TIME' | 'MONTHLY' | 'YEARLY';
 
 
   //packages
@@ -518,6 +519,7 @@ export interface PackageResponse {
   price: number;
   currencyCode: CurrencyCode;
   paymentMode: PaymentMode;
+  billingCycle: BillingCycle;
   iconImage: MediaResponse | null;
   featured: boolean;
   displayOrder: number;
